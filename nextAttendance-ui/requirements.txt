@@ -1,0 +1,6 @@
+PyQt5==5.15.10
+requests==2.32.3
+python-dotenv==1.0.1
+opencv-python==4.10.0.84
+numpy==1.26.4
+mediapipe==0.10.14
