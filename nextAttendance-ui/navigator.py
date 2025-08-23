@@ -1,36 +1,40 @@
 from PyQt5.QtCore import QObject
-
+from PyQt5.QtWidgets import QMessageBox
 
 class Navigator(QObject):
     """
-    Tiny navigator for single-window UI.
-      - register(name, factory): factory returns a QWidget (panel).
-                                 It MAY accept (nav, **kwargs) or just (nav).
-      - go(name, **kwargs): switch to panel, call on_enter(**kwargs) if present.
-      - back(): go back in history (calls on_leave on current, on_enter on target).
+    Tiny navigator for a single-window UI.
     """
-    def __init__(self):
-        super().__init__()
+    def _init_(self):
+        super()._init_()
+        # normal initialization
         self._window = None
         self._stack = None
-        self._registry = {}     # name -> factory(nav, **kwargs?) -> QWidget
-        self._instances = {}    # name -> QWidget (cached single instance per screen)
-        self._history = []      # list of {"name": str, "kwargs": dict}
+        self._registry = {}
+        self._instances = {}
+        self._history = []
+
+    # --- safety: re-create core attributes if _init_ didn't run ---
+    def _ensure_attrs(self):
+        if not hasattr(self, "_window"):    self._window = None
+        if not hasattr(self, "_stack"):     self._stack = None
+        if not hasattr(self, "_registry"):  self._registry = {}
+        if not hasattr(self, "_instances"): self._instances = {}
+        if not hasattr(self, "_history"):   self._history = []
 
     # Bound from AppWindow so we can control header + stack
     def _bind(self, window, stack):
+        self._ensure_attrs()
         self._window = window
         self._stack = stack
 
     def register(self, name: str, factory):
-        """Register a screen. Factory MAY accept kwargs; we'll try both signatures."""
+        self._ensure_attrs()
         self._registry[name] = factory
 
     def _ensure(self, name: str, **kwargs):
-        """
-        Return an existing panel instance or create it if missing.
-        Creation tries factory(nav, **kwargs) and falls back to factory(nav).
-        """
+        self._ensure_attrs()
+
         if name in self._instances:
             return self._instances[name]
 
@@ -38,13 +42,10 @@ class Navigator(QObject):
             raise KeyError(f"Panel '{name}' is not registered")
 
         factory = self._registry[name]
-
-        # Try to pass kwargs on first construction (for screens that need them),
-        # but gracefully fall back to (nav) for screens that ignore kwargs.
         try:
-            panel = factory(self, **kwargs)
+            panel = factory(self, **kwargs)   # try passing kwargs
         except TypeError:
-            panel = factory(self)
+            panel = factory(self)             # fall back to (nav)
 
         self._instances[name] = panel
         if self._stack is not None:
@@ -59,7 +60,7 @@ class Navigator(QObject):
             self._window.set_header(title, subtitle, show_back)
 
     def go(self, name: str, **kwargs):
-        """Navigate to a panel. Calls on_leave() on current, on_enter(**kwargs) on next."""
+        self._ensure_attrs()
         if self._stack is None:
             return
 
@@ -76,20 +77,25 @@ class Navigator(QObject):
         self._stack.setCurrentWidget(nxt)
         self._set_header_from(nxt)
 
-        # Enter next with kwargs
+        # Enter next with kwargs (guard against crashes)
         if hasattr(nxt, "on_enter"):
             try:
                 nxt.on_enter(**kwargs)
             except TypeError:
-                # Panel has on_enter(self) only
                 nxt.on_enter()
+            except Exception as e:
+                try:
+                    QMessageBox.critical(self._window, "Screen error", str(e))
+                except Exception:
+                    pass
+                return
 
-        # Push history (store kwargs so back() can re-enter with same context)
+        # Push history
         if not self._history or self._history[-1]["name"] != name:
             self._history.append({"name": name, "kwargs": dict(kwargs)})
 
     def back(self):
-        """Navigate back one step, preserving the previous route's kwargs."""
+        self._ensure_attrs()
         if self._stack is None or len(self._history) <= 1:
             return
 
@@ -101,8 +107,18 @@ class Navigator(QObject):
             except Exception:
                 pass
 
-        # Pop current and re-show previous
+        # Pop current
         self._history.pop()
+
+        # Skip transient panels
+        while len(self._history) > 1:
+            peek = self._history[-1]
+            panel = self._ensure(peek["name"], **peek.get("kwargs", {}))
+            if getattr(panel, "panel_transient", False):
+                self._history.pop()
+                continue
+            break
+
         prev = self._history[-1]
         name = prev["name"]
         kwargs = prev.get("kwargs", {})

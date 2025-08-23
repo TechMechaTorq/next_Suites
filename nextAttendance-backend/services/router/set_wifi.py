@@ -156,22 +156,28 @@ def apply_ephemeral_ssid(ssid: str, pin: str | None):
 def discard_ephemeral_ssid():
     ssh = _connect()
     try:
-        # Disable any 'ap' ifaces (including our defaults) and the legacy CSE_DAA.
+        # Disable ALL AP ifaces: both anonymous @wifi-iface[...] and named (e.g., default_radio0)
         dump = _run(ssh, "uci show wireless")
-        ap_idxs = set()
+        secs_to_disable = set()
+
         for ln in dump.splitlines():
-            # wireless.@wifi-iface[0].mode='ap'
-            m = re.match(r"^wireless\.@wifi-iface\[(\d+)\]\.mode='ap'$", ln.strip())
+            ln = ln.strip()
+            # Matches:
+            #  - wireless.@wifi-iface[2].mode='ap'
+            #  - wireless.default_radio0.mode='ap'
+            m = re.match(r"^wireless\.([^.]+)\.mode='ap'$", ln)
             if m:
-                ap_idxs.add(int(m.group(1)))
+                secs_to_disable.add(m.group(1))
 
-        for idx in sorted(ap_idxs):
-            _run(ssh, f"uci set wireless.@wifi-iface[{idx}].disabled='1'")
+        for sec in sorted(secs_to_disable):
+            _run(ssh, f"uci set wireless.{sec}.disabled='1'")
 
+        # Also make sure any legacy/hard-coded SSID gets disabled if present
         _disable_ssid_everywhere(ssh, "CSE_DAA")
+
         _run(ssh, "uci commit wireless")
         _run(ssh, "wifi reload || wifi")
-        log.info(f"AP interface(s) disabled: {sorted(ap_idxs)}")
+        log.info(f"AP interface(s) disabled: {sorted(secs_to_disable)}")
         return {"ok": True}
     finally:
         try:

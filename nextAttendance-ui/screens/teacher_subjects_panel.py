@@ -16,7 +16,6 @@ def _ensure_user_dict(u):
         try:
             return api.get_user(u.strip())
         except Exception:
-            # minimal fallback
             return {"userId": u.strip()}
     return {}
 
@@ -30,9 +29,8 @@ def _subjects_list(payload):
     """
     if isinstance(payload, list):
         return payload
-    if isinstance(payload, dict):
-        if isinstance(payload.get("subjects"), list):
-            return payload["subjects"]
+    if isinstance(payload, dict) and isinstance(payload.get("subjects"), list):
+        return payload["subjects"]
     return []
 
 
@@ -40,10 +38,13 @@ class TeacherSubjectsPanel(BasePanel):
     panel_title = "Subjects"
     panel_subtitle = ""
 
-    def __init__(self, navigator):
-        super().__init__(navigator)
+    def _init_(self, navigator):
+        super()._init_(navigator)
         self.user = None
+        self._build_ui()
 
+    # Build the UI
+    def _build_ui(self):
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 24, 24, 24)
         root.setSpacing(18)
@@ -71,7 +72,22 @@ class TeacherSubjectsPanel(BasePanel):
 
         attach_button_pop(self)
 
+    # If something removed widgets, rebuild them
+    def _ensure_widgets_built(self):
+        if not hasattr(self, "header"):
+            # wipe and rebuild
+            lay = self.layout()
+            if lay:
+                while lay.count():
+                    item = lay.takeAt(0)
+                    w = item.widget()
+                    if w:
+                        w.setParent(None)
+            self._build_ui()
+
     def on_enter(self, user: dict = None, **_):
+        self._ensure_widgets_built()
+
         # normalize user
         if user is not None:
             self.user = _ensure_user_dict(user)
@@ -102,7 +118,6 @@ class TeacherSubjectsPanel(BasePanel):
             return
 
         for s in subjects:
-            # be defensive in case items aren't dicts
             if not isinstance(s, dict):
                 continue
             subject_name = str(s.get("subjectName", ""))
@@ -110,6 +125,8 @@ class TeacherSubjectsPanel(BasePanel):
             item = QListWidgetItem(f"{subject_name} • {dept}")
             item.setData(32, s.get("_id"))  # Qt.UserRole = 32
             self.list.addItem(item)
+
+    # ... (everything above unchanged)
 
     def start_session(self):
         it = self.list.currentItem()
@@ -131,8 +148,8 @@ class TeacherSubjectsPanel(BasePanel):
         finally:
             self.btn.setEnabled(True)
 
-        # Gate: if router confirmed, go live; else show the Wi-Fi setup/handshake screen
+        # If router confirmed, go live; else show handshake screen.
         if bool(data.get("routerApplied")):
             self.nav.go("live_session", session=data, from_user=self.user)
         else:
-            self.nav.go("wifi_setup", session=data)
+            self.nav.go("wifi_setup", session=data, from_user=self.user)

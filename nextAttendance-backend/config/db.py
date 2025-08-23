@@ -14,7 +14,7 @@ log.setLevel(logging.INFO)
 # ---------- config ----------
 DB_NAME   = os.getenv("MONGO_DB_NAME", "NEXTATTENDANCE-DB")
 LOCAL_URI = os.getenv("MONGO_LOCAL_URI", "mongodb://127.0.0.1:27017")
-ATLAS_URI = os.getenv("MONGO_ATLAS_URI", "")  # e.g. mongodb+srv://user:pass@cluster0.xxx.mongodb.net/?retryWrites=true&w=majority
+ATLAS_URI = os.getenv("MONGO_ATLAS_URI", "mongodb+srv://user1234:Visu1234@cluster0.au90aau.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0")  # e.g. mongodb+srv://user:pass@cluster0.xxx.mongodb.net/?retryWrites=true&w=majority
 
 # Clients are cached after first use
 _local_cli = None

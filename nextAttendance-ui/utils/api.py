@@ -264,8 +264,16 @@ def end_session(session_id: str):
             json={"sessionId": session_id},
             timeout=10
         ))
+
 def get_session(session_id: str):
-    return _json(requests.get(f"{BASE_URL}/sessions/{session_id}", timeout=10))
+    return _json(requests.get(
+        f"{BASE_URL}/sessions/{session_id}",
+        timeout=10
+    ))
 
 def apply_wifi(session_id: str):
-    return _json(requests.post(f"{BASE_URL}/sessions/{session_id}/apply-wifi", timeout=25))
+    return _json(requests.post(
+        f"{BASE_URL}/sessions/{session_id}/apply-wifi",
+        json={},
+        timeout=20
+    ))

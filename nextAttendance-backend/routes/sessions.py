@@ -14,6 +14,7 @@ if not log.handlers:
     h.setFormatter(logging.Formatter("[sessions] %(levelname)s: %(message)s"))
     log.addHandler(h)
 log.setLevel(logging.INFO)
+log.info("loaded routes/sessions.py")
 
 users_col = db["users"]
 subs_col  = db["subjects"]
@@ -38,13 +39,16 @@ class ExtendIn(BaseModel):
     minutes: int = 5
 
 def _sanitize(name: str) -> str:
+    """Uppercase, keep [A-Z0-9_], collapse underscores, trim edges."""
     name = (name or "").strip().upper().replace(" ", "_")
-    name = re.sub(r"[^A-Z0-9_]+", "", name)
-    name = re.sub(r"_+", "_", name).strip("_")
+    name = re.sub(r"[^A-Z0-9_]+", "", name)      # drop non-allowed
+    name = re.sub(r"_+", "_", name).strip("_")   # collapse underscores
     return name
 
 def _make_ssid(dept: str, teacher_user_id: str, subject_name: str) -> str:
-    return _sanitize(f"{dept}_{teacher_user_id}_{subject_name}")[:31]
+    base = f"{dept}_{teacher_user_id}_{subject_name}"
+    ssid = _sanitize(base)[:31]  # cap for safety
+    return ssid or "SESSION"
 
 def _pin4() -> str:
     return f"{random.randint(0, 9999):04d}"
@@ -104,7 +108,7 @@ def start_session(payload: StartSessionIn):
     doc["sessionId"] = doc["_id"]
     sess_col.insert_one(doc)
 
-    # Try router apply synchronously (short)
+    # Try router apply once (short)
     r = _apply_router(ssid, pin)
     sess_col.update_one(
         {"sessionId": doc["sessionId"]},
@@ -114,10 +118,7 @@ def start_session(payload: StartSessionIn):
 
     # fresh copy for return
     fresh = sess_col.find_one({"sessionId": doc["sessionId"]}, {"_id": 0})
-    return {
-        **fresh,
-        "endsAt": ends.isoformat() + "Z",
-    }
+    return {**fresh, "endsAt": ends.isoformat() + "Z"}
 
 @router.get("/{session_id}")
 def get_session(session_id: str):
@@ -185,6 +186,11 @@ def end_session(body: EndSessionIn):
         log.exception(f"router discard failed: {ex}")
     return {"ok": True}
 
+@router.post("/{session_id}/end")
+def end_session_by_path(session_id: str):
+    body = EndSessionIn(sessionId=session_id)
+    return end_session(body)
+
 @router.get("/{session_id}/attendees")
 def get_attendees(session_id: str):
     rows = list(att_col.find({"sessionId": session_id}, {"_id": 0}))
@@ -207,14 +213,3 @@ def export_csv(session_id: str):
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="attendance_{session_id}.csv"'}
     )
-
-@router.post("/{session_id}/end")
-def end_session_by_path(session_id: str):
-    # Reuse the existing logic
-    from pydantic import BaseModel
-
-    class EndSessionIn(BaseModel):
-        sessionId: str
-
-    body = EndSessionIn(sessionId=session_id)
-    return end_session(body)
